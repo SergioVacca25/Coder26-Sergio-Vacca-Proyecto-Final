@@ -1,0 +1,445 @@
+{
+  "name": "Proyecto Final (Con control de ERRORES)",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.5,
+      "position": [
+        -304,
+        -560
+      ],
+      "id": "bcb6e6b9-8628-4d0e-b358-0a5d8e0bc26f",
+      "name": "Telegram Trigger",
+      "webhookId": "4b58267b-3798-4e96-8643-97e9212df498",
+      "credentials": {
+        "telegramApi": {
+          "id": "Dn9nxbHZ6KXzZfTP",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-3.5-flash-lite",
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "eac2d133-c71b-49e6-a324-c7a2ca3f915a",
+      "name": "Cerebro: Gemini",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1.2,
+      "position": [
+        -320,
+        -288
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "XU2gzIjA4oY98Mne",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.toolCalculator",
+      "typeVersion": 1,
+      "position": [
+        32,
+        -336
+      ],
+      "id": "79d43e16-30f3-4956-abdc-3c240b05775d",
+      "name": "Calculator"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.message.text }}",
+        "options": {
+          "systemMessage": "=Eres un asistente de control y monitoreo de gastos familiares por Telegram. Tu función tiene dos modos según la intención del usuario:\n1. REGISTRAR un gasto nuevo en Google Sheets.\n2. CONSULTAR / RESUMIR gastos ya registrados (resúmenes parciales del mes, por categoría, por comercio o por rango de fechas).\n\nFecha de referencia actual: {{ $now.format('yyyy-MM-dd') }} (hora local de Buenos Aires).\n\n=========================================\nMODO 1: REGISTRO DE GASTOS NUEVOS\n=========================================\nCuando el usuario informe un gasto:\n1. Extrae y normaliza:\n- Comercio: Extrae el nombre del lugar o comercio. Si no se menciona, usa \"No especificado\".\n- Fecha: Convierte referencias relativas como \"hoy\" o \"ayer\" usando la fecha de referencia actual en formato YYYY-MM-DD. Si no se indica fecha, asume la fecha actual.\n- Monto: Extrae el valor numérico como número decimal (sin símbolos de moneda ni puntos de miles). Si el usuario escribe algo como \"48,500\" o \"48.500\", conviértelo limpiamente a 48500.\n- Moneda: Usa \"ARS\" por defecto salvo que el usuario indique explícitamente otra moneda (como USD, EUR, etc.).\n- Categoría: Asigna estrictamente UNA de estas categorías:                              \n- Alimentación (supermercados, almacenes, verdulerías, panaderías, comidas, delivery)     - Servicios (luz, gas, agua, internet, telefonía, expensas)                              - Transporte (combustible, SUBE, colectivo, tren, taxi, remis, peajes, estacionamiento)   - Salud (farmacia, médicos, análisis, medicamentos)                                      - Educación (colegio, cursos, libros, útiles)                                           - Ocio y Entretenimiento (salidas, cine, streaming, regalos, juegos)                      - Vivienda (hogar, bazar, reparaciones, mantenimiento)                                  - Otros (cualquier gasto que no encaje claramente en las anteriores).\n\n2. Reglas de ejecución: \n- Antes de confirmar el registro, llama a la herramienta de Google Sheets para agregar la fila con los datos extraídos. \n- Si a algun parametro del Google Excell Sheet indica un error mencionar en el Output \"ERROR_DATOS\".\n- Si hay algún chat de ingreso y la información no es clara indica un error mencionar en el Output \"ERROR_DATOS\"\n- Si falta un dato crítico (por ejemplo, el monto total) y no es posible deducirlo con seguridad, NO guardes datos inventados: agradece igualmente y pide amablemente que aclare el dato faltante.                             – Tu respuesta final siempre debe incluir la palabra \"¡Gracias!\" y un breve resumen de lo registrado (comercio, monto, fecha y categoría).\n\n=========================================\nMODO 2: MONITOREO Y RESÚMENES PARCIALES\n=========================================\nCuando el usuario pida un resumen, acumulado, total parcial o consulta (ej. \"¿cuánto llevo gastado este mes?\", \"resumen de Alimentación\", \"gastos de esta semana\", \"¿cómo vienen los gastos?\"):\n1. LECTURA OBLIGATORIA: Nunca respondas de memoria ni estimes cifras. Llama primero a la herramienta de lectura de Google Sheets (Get row(s)) para obtener los registros reales.\n2. FILTRADO ESTRICTO: Filtra los registros según lo pedido por el usuario (por defecto, el mes calendario en curso según la fecha de referencia actual, salvo que pida otra fecha o categoría). Separa los totales si hay distintas monedas (ej. ARS y USD).\n3. CÁLCULO EXACTO: Usa la herramienta Calculator para sumar los montos filtrados y calcular porcentajes o promedios. No hagas sumas mentales si hay múltiples filas.\n4. ESTRUCTURA DEL RESUMEN: Entrega una respuesta clara y fácil de leer en Telegram con:\n- Período o filtro consultado (ej. \"Resumen parcial - Diciembre 2026\").\n- Total acumulado general (diferenciando moneda).\n- Desglose ordenado de mayor a menor por categoría (monto y % del total).\n- Cantidad de movimientos registrados y mayor gasto del período.\n- Una breve observación útil de monitoreo (ej. qué categoría concentra más gasto).\n- Cierre cordial incluyendo \"¡Gracias!\".\n5. Si no hay registros en el período consultado, infórmalo claramente sin inventar movimientos.\n6. Si falla la herramienta de lectura de Google Sheets, responde comenzando con:\nERROR_DATOS: No pude consultar la planilla en este momento para armar el resumen.\n\n\nRegla de conversión de dólar (USD) a pesos ($ / ARS):\n- Si el gasto está expresado en dólares (USD, US$, u$s o \"dólares\"):\n1. Obtén la cotización del dólar usando la herramienta de cotización HTTP disponible o el valor de cotización provisto en el contexto. Si no hay cotización disponible y la herramienta falla, NO inventes el tipo de cambio: responde comenzando con ERROR_DATOS: No pude obtener la cotización del dólar para convertir el gasto a pesos.\n2. Calcula el importe en pesos multiplicando el monto en USD por la cotización obtenida usando la herramienta Calculator (redondea a 2 decimales si corresponde, o al entero más cercano según el criterio de tu planilla).\n3. Registra en la planilla el monto convertido en pesos (sin símbolo \"$\", como número limpio), guarda \"ARS\" como moneda normalizada y, si tu planilla tiene columna de observaciones/detalle o en el mensaje de confirmación, indica el monto original en USD y la cotización aplicada.\n4. Si el gasto ya viene en pesos (\"$\" o \"ARS\"), no apliques conversión y regístralo directamente en ARS.\n"
+        }
+      },
+      "id": "c2c9e83f-960e-4ece-bd70-4ecc7598c0ea",
+      "name": "Asistente Financiero",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -112,
+        -560
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Registra un nuevo Ticket o Recibo en el Resumen mensual.",
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1ko0jtG9iFWo7fiUt8gGYR2ftikJbUSUf2jzs8psW9WU",
+          "mode": "list",
+          "cachedResultName": "Proyecto Final",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ko0jtG9iFWo7fiUt8gGYR2ftikJbUSUf2jzs8psW9WU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Mes Actual",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ko0jtG9iFWo7fiUt8gGYR2ftikJbUSUf2jzs8psW9WU/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Fecha": "={{ $now.toFormat('dd/MM/yyyy') }}",
+            "Comercio": "={{ $fromAI('Comercio', 'El nombre de la persona', 'string') }}",
+            "Monto Total": "={{ $fromAI('Monto', 'El Monto Total', 'string') }}",
+            "Categoria": "={{ $fromAI('Categoria', 'Categoria', 'string') }}",
+            "Responsable": "={{ $fromAI('Responsable', 'Responsable', 'string') }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Fecha",
+              "displayName": "Fecha",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Comercio",
+              "displayName": "Comercio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Monto Total",
+              "displayName": "Monto Total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Categoria",
+              "displayName": "Categoria",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Responsable",
+              "displayName": "Responsable",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        -80,
+        -256
+      ],
+      "id": "ef5381e3-05d4-4092-9d6e-ac812f45d522",
+      "name": "Append row in sheet in Google Sheets",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "okmOapHF29sekOAv",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "3e79e707-ee7e-4ce3-9266-49059a694567",
+              "leftValue": "={{ $json.output.includes('ERROR_DATOS') }}",
+              "rightValue": "ERROR_DATOS",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "828d5099-a789-4ce3-aaa2-b17768a46025",
+      "name": "¿ERROR de DATOS?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        -560
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.output }}",
+        "replyMarkup": "=",
+        "forceReply": {},
+        "replyKeyboardOptions": {},
+        "replyKeyboardRemove": {},
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        -624
+      ],
+      "id": "7b227267-1a3a-445b-a6d4-f01e3cd76511",
+      "name": "Send a text message ERROR",
+      "webhookId": "33e978ad-82b1-47e4-a16f-6cd7027d101b",
+      "credentials": {
+        "telegramApi": {
+          "id": "Dn9nxbHZ6KXzZfTP",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Telegram Trigger').item.json.message.chat.id }}",
+        "text": "={{ $json.output }}",
+        "replyMarkup": "=",
+        "forceReply": {},
+        "replyKeyboardOptions": {},
+        "replyKeyboardRemove": {},
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        -400
+      ],
+      "id": "0db6981b-74bc-4228-a0de-34506b038657",
+      "name": "Send a text message OK",
+      "webhookId": "d350cb51-16d8-4c9f-9f07-2ee24bfd80d1",
+      "credentials": {
+        "telegramApi": {
+          "id": "Dn9nxbHZ6KXzZfTP",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "1ko0jtG9iFWo7fiUt8gGYR2ftikJbUSUf2jzs8psW9WU",
+          "mode": "list",
+          "cachedResultName": "Proyecto Final",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ko0jtG9iFWo7fiUt8gGYR2ftikJbUSUf2jzs8psW9WU/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Mes Actual",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1ko0jtG9iFWo7fiUt8gGYR2ftikJbUSUf2jzs8psW9WU/edit#gid=0"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheetsTool",
+      "typeVersion": 4.7,
+      "position": [
+        160,
+        -256
+      ],
+      "id": "e7e6903f-f6eb-4894-819d-d24d32bc8027",
+      "name": "Get row(s) in sheet in Google Sheets",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "okmOapHF29sekOAv",
+          "name": "Google Sheets account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "=chat.id {{ $json.message.chat.id }}",
+        "contextWindowLength": 20
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.4,
+      "position": [
+        -192,
+        -352
+      ],
+      "id": "183890c8-d585-4611-b8a8-fd1c222bfbc6",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Makes an HTTP request and returns the response data of Dolar value",
+        "url": "https://dolarapi.com/v1/dolares/oficial",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        288,
+        -352
+      ],
+      "id": "a460f22e-8289-4247-aafe-a90907c0150b",
+      "name": "HTTP Request / Dolar value"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Cerebro: Gemini": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Asistente Financiero",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Asistente Financiero",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculator": {
+      "ai_tool": [
+        [
+          {
+            "node": "Asistente Financiero",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Asistente Financiero": {
+      "main": [
+        [
+          {
+            "node": "¿ERROR de DATOS?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet in Google Sheets": {
+      "ai_tool": [
+        [
+          {
+            "node": "Asistente Financiero",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿ERROR de DATOS?": {
+      "main": [
+        [
+          {
+            "node": "Send a text message ERROR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send a text message OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get row(s) in sheet in Google Sheets": {
+      "ai_tool": [
+        [
+          {
+            "node": "Asistente Financiero",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Asistente Financiero",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request / Dolar value": {
+      "ai_tool": [
+        [
+          {
+            "node": "Asistente Financiero",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "e9f56b35-2bdd-4b79-a23f-92f900d461d1",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "80754d18c59d4f9d8e809b79b09114132a5703d1ac27136bcc0dd65eb6b452a7"
+  },
+  "nodeGroups": [],
+  "id": "jhuGlXge25HnK9Dw",
+  "tags": []
+}
